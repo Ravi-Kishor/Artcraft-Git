@@ -1,0 +1,129 @@
+name: Build Craft Suite Tarballs (Zen3 + Thin LTO)
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 */12 * * *"
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Generate release version
+        id: ver
+        run: |
+          VER="$(date -u +%Y.%m.%d)-${{ github.run_number }}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: meta
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - pdfcraft
+          - wordcraft
+          - gridcraft
+          - deckcraft
+          - photocraft
+
+    steps:
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            git pkgconf tar gzip \
+            clang llvm lld rust
+
+      - name: Clone upstream repo
+        id: src
+        run: |
+          set -euo pipefail
+          git clone --depth 1 "https://github.com/storytold/${{ matrix.app }}.git" src
+          SHA=$(git -C src rev-parse --short=7 HEAD)
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo registry and target directory
+        uses: actions/cache@v4
+        with:
+          path: |
+            /root/.cargo/registry
+            /root/.cargo/git
+            target
+          key: cargo-${{ matrix.app }}-zen3-thinlto-${{ runner.os }}-${{ steps.src.outputs.sha }}
+          restore-keys: |
+            cargo-${{ matrix.app }}-zen3-thinlto-${{ runner.os }}-
+
+      - name: Build binary (Zen3 + Thin LTO)
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          cd src
+
+          export CC=clang
+          export CXX=clang++
+          export CFLAGS="-O3 -pipe -march=znver3 -mtune=znver3"
+          export CXXFLAGS="$CFLAGS"
+          export LDFLAGS="-Wl,-O2,--as-needed"
+
+          export RUSTFLAGS="-C target-cpu=znver3 -C linker=clang -C link-arg=-fuse-ld=lld -C link-arg=-Wl,-O2 -C link-arg=-Wl,--as-needed"
+          export CARGO_PROFILE_RELEASE_LTO=thin
+          export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4
+          export CARGO_PROFILE_RELEASE_PANIC=abort
+          export CARGO_PROFILE_RELEASE_OPT_LEVEL=3
+          export CARGO_PROFILE_RELEASE_STRIP=symbols
+          export CARGO_TARGET_DIR="$PWD/../target"
+
+          cargo fetch --locked
+          cargo build --release --frozen -p "${APP}"
+
+      - name: Package tar.gz
+        env:
+          APP: ${{ matrix.app }}
+          VER: ${{ needs.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          STAGE="${APP}-${VER}-linux-x86_64"
+          mkdir -p "dist/${STAGE}/bin"
+
+          install -m755 "target/release/${APP}" "dist/${STAGE}/bin/${APP}"
+          tar -C dist -czf "${STAGE}.tar.gz" "${STAGE}"
+
+      - name: Upload tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tarball-${{ matrix.app }}
+          path: "${{ matrix.app }}-${{ needs.meta.outputs.version }}-linux-x86_64.tar.gz"
+
+  release:
+    needs: [meta, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all tarballs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: tarball-*
+          path: release
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.meta.outputs.tag }}
+          name: Craft Suite ${{ needs.meta.outputs.version }} (Zen3 + Thin LTO)
+          files: release/*.tar.gz
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
