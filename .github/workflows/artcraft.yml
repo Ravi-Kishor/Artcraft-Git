@@ -51,7 +51,7 @@ jobs:
         id: src
         run: |
           set -euo pipefail
-          git clone "https://github.com/storytold/${{ matrix.app }}.git" src
+          git clone --depth 1 "https://github.com/storytold/${{ matrix.app }}.git" src
           SHA=$(git -C src rev-parse --short=7 HEAD)
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
 
@@ -69,6 +69,7 @@ jobs:
       - name: Build binary (Zen3 + Thin LTO)
         env:
           APP: ${{ matrix.app }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           cd src
@@ -88,7 +89,44 @@ jobs:
           export CARGO_TARGET_DIR="$PWD/../target"
 
           cargo fetch --locked
-          cargo build --release --frozen -p "${APP}"
+
+          # Sync stale main Cargo.toml version with latest upstream GitHub release
+          UPSTREAM_VER=$(
+            curl -fsSL \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              "https://api.github.com/repos/storytold/${APP}/releases/latest" 2>/dev/null \
+              | sed -n 's/.*"tag_name":[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' | head -n 1 || true
+          )
+
+          CARGO_VER=$(
+            awk '
+              /^\[(workspace\.)?package\]/ { in_sec=1; next }
+              /^\[/ { in_sec=0 }
+              in_sec && /^version[[:space:]]*=[[:space:]]*"/ {
+                gsub(/^[^"]*"|".*$/, "")
+                print
+                exit
+              }
+            ' Cargo.toml
+          )
+
+          if [[ -n "$UPSTREAM_VER" && -n "$CARGO_VER" && "$UPSTREAM_VER" != "$CARGO_VER" ]]; then
+            if [[ "$(printf '%s\n%s\n' "$CARGO_VER" "$UPSTREAM_VER" | sort -V | tail -n 1)" == "$UPSTREAM_VER" ]]; then
+              echo "Syncing Cargo.toml version for ${APP}: ${CARGO_VER} -> ${UPSTREAM_VER}"
+              awk -v ver="$UPSTREAM_VER" '
+                /^\[(workspace\.)?package\]/ { in_sec=1 }
+                /^\[/ && !/^\[(workspace\.)?package\]/ { in_sec=0 }
+                in_sec && /^version[[:space:]]*=[[:space:]]*"/ {
+                  sub(/"[^"]*"/, "\"" ver "\"")
+                  in_sec=0
+                }
+                { print }
+              ' Cargo.toml > Cargo.toml.tmp && mv Cargo.toml.tmp Cargo.toml
+            fi
+          fi
+
+          cargo build --release --offline -p "${APP}"
 
       - name: Package tar.gz
         env:
