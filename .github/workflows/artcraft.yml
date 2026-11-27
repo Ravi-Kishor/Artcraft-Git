@@ -51,7 +51,7 @@ jobs:
         id: src
         run: |
           set -euo pipefail
-          git clone --depth 1 "https://github.com/storytold/${{ matrix.app }}.git" src
+          git clone "https://github.com/storytold/${{ matrix.app }}.git" src
           SHA=$(git -C src rev-parse --short=7 HEAD)
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
 
