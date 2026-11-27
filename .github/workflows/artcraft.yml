@@ -44,7 +44,8 @@ jobs:
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --noconfirm --needed \
             git pkgconf tar gzip \
-            clang llvm lld rust
+            clang llvm lld rust \
+            alsa-lib fontconfig freetype2 libxkbcommon wayland openssl
 
       - name: Clone upstream repo
         id: src
