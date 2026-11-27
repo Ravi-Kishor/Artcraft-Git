@@ -62,11 +62,11 @@ jobs:
             /root/.cargo/registry
             /root/.cargo/git
             target
-          key: cargo-${{ matrix.app }}-zen3-thinlto-${{ runner.os }}-${{ steps.src.outputs.sha }}
+          key: cargo-${{ matrix.app }}-zen3-o2-thinlto-cgu1-${{ runner.os }}-${{ steps.src.outputs.sha }}
           restore-keys: |
-            cargo-${{ matrix.app }}-zen3-thinlto-${{ runner.os }}-
+            cargo-${{ matrix.app }}-zen3-o2-thinlto-cgu1-${{ runner.os }}-
 
-      - name: Build binary (Zen3 + Thin LTO)
+      - name: Build binary (Zen3 + O2 + Thin LTO)
         env:
           APP: ${{ matrix.app }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -76,15 +76,15 @@ jobs:
 
           export CC=clang
           export CXX=clang++
-          export CFLAGS="-O3 -pipe -march=znver3 -mtune=znver3"
+          export CFLAGS="-O2 -pipe -march=znver3 -mtune=znver3 -fno-plt"
           export CXXFLAGS="$CFLAGS"
-          export LDFLAGS="-Wl,-O2,--as-needed"
+          export LDFLAGS="-Wl,-O2,--as-needed,--gc-sections,-z,pack-relative-relocs"
 
-          export RUSTFLAGS="-C target-cpu=znver3 -C linker=clang -C link-arg=-fuse-ld=lld -C link-arg=-Wl,-O2 -C link-arg=-Wl,--as-needed"
+          export RUSTFLAGS="-C target-cpu=znver3 -C linker=clang -C link-arg=-fuse-ld=lld -C link-arg=-Wl,-O2,--as-needed,--gc-sections,--icf=safe,-z,pack-relative-relocs"
           export CARGO_PROFILE_RELEASE_LTO=thin
-          export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4
+          export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
           export CARGO_PROFILE_RELEASE_PANIC=abort
-          export CARGO_PROFILE_RELEASE_OPT_LEVEL=3
+          export CARGO_PROFILE_RELEASE_OPT_LEVEL=2
           export CARGO_PROFILE_RELEASE_STRIP=symbols
           export CARGO_TARGET_DIR="$PWD/../target"
 
@@ -138,7 +138,9 @@ jobs:
           mkdir -p "dist/${STAGE}/bin"
 
           install -m755 "target/release/${APP}" "dist/${STAGE}/bin/${APP}"
+          llvm-strip --strip-all "dist/${STAGE}/bin/${APP}"
           tar -C dist -czf "${STAGE}.tar.gz" "${STAGE}"
+          ls -lh "dist/${STAGE}/bin/${APP}" "${STAGE}.tar.gz"
 
       - name: Upload tarball artifact
         uses: actions/upload-artifact@v4
@@ -161,7 +163,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.meta.outputs.tag }}
-          name: Craft Suite ${{ needs.meta.outputs.version }} (Zen3 + Thin LTO)
+          name: Craft Suite ${{ needs.meta.outputs.version }} (Zen3 + O2 + Thin LTO)
           files: release/*.tar.gz
           fail_on_unmatched_files: true
         env:
