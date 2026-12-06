@@ -88,7 +88,7 @@ jobs:
           export CARGO_PROFILE_RELEASE_STRIP=symbols
           export CARGO_TARGET_DIR="$PWD/../target"
 
-          # Sync stale main Cargo.toml version with latest upstream GitHub release before fetching/building
+          # Sync stale main Cargo.toml version with latest upstream GitHub release
           UPSTREAM_VER=$(
             curl -fsSL \
               -H "Accept: application/vnd.github+json" \
@@ -121,6 +121,7 @@ jobs:
                 }
                 { print }
               ' Cargo.toml > Cargo.toml.tmp && mv Cargo.toml.tmp Cargo.toml
+              cargo update --workspace --offline
             fi
           fi
 
