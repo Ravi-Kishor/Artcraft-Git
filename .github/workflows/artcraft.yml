@@ -88,9 +88,7 @@ jobs:
           export CARGO_PROFILE_RELEASE_STRIP=symbols
           export CARGO_TARGET_DIR="$PWD/../target"
 
-          cargo fetch --locked
-
-          # Sync stale main Cargo.toml version with latest upstream GitHub release
+          # Sync stale main Cargo.toml version with latest upstream GitHub release before fetching/building
           UPSTREAM_VER=$(
             curl -fsSL \
               -H "Accept: application/vnd.github+json" \
@@ -126,7 +124,8 @@ jobs:
             fi
           fi
 
-          cargo build --release --offline -p "${APP}"
+          cargo fetch --locked
+          cargo build --release --offline --locked -p "${APP}"
 
       - name: Package tar.gz
         env:
