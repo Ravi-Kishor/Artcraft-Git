@@ -121,12 +121,11 @@ jobs:
                 }
                 { print }
               ' Cargo.toml > Cargo.toml.tmp && mv Cargo.toml.tmp Cargo.toml
-              cargo update --workspace --offline
             fi
           fi
 
-          cargo fetch --locked
-          cargo build --release --offline --locked -p "${APP}"
+          cargo fetch
+          cargo build --release --offline -p "${APP}"
 
       - name: Package tar.gz
         env:
